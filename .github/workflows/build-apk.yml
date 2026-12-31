@@ -18,5 +18,15 @@ jobs:
           cp app/build/outputs/apk/debug/app-debug.apk ../FSA.apk
       - name: Publish
         run: |
-          gh release delete apk -R "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
-          gh release create apk FSA.apk -R "$GITHUB_REPOSITORY" --title "FSA Android app" --notes "Build $GITHUB_RUN_NUMBER"
+          # GitHub sometimes answers with a short error: try again. The old file stays until the new one is ready.
+          try() { for n in 1 2 3 4 5 6; do "$@" && return 0; sleep $((n * 10)); done; return 1; }
+          export GH_REPO="$GITHUB_REPOSITORY"
+          V=$(unzip -p FSA.apk assets/index.html | grep -oE 'VER=[0-9]+' | head -1 | cut -d= -f2)
+          cp FSA.apk "FSA_v$V.apk"
+          gh release view apk > /dev/null 2>&1 || try gh release create apk --title "FSA Android app" --notes "Version $V"
+          try gh release upload apk "FSA_v$V.apk" --clobber
+          try gh release upload apk FSA.apk --clobber
+          gh release edit apk --notes "Version $V" || true
+          for f in $(gh release view apk --json assets --jq '.assets[].name' || true); do
+            case "$f" in FSA.apk|"FSA_v$V.apk") ;; FSA_v*.apk) gh release delete-asset apk "$f" --yes || true ;; esac
+          done
